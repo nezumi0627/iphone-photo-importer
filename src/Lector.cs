@@ -120,10 +120,10 @@ namespace ImportarIPhone
         int Recolectar(IShellItem carpeta, string mes, List<MediaItem> lista)
         {
             int n = 0;
-            foreach (var it in Shell.Children(carpeta))
+            Shell.ForEachChild(carpeta, it =>
             {
-                if (Cancelar) return n;
-                if (Shell.IsFolder(it)) { n += Recolectar(it, mes, lista); continue; }
+                if (Cancelar) return false;
+                if (Shell.IsFolder(it)) { n += Recolectar(it, mes, lista); return !Cancelar; }
                 string nombre = Shell.GetString(it, Shell.PKEY_FileName) ?? Shell.Name(it, 0);
                 string ext = Path.GetExtension(nombre).ToUpperInvariant();
                 bool foto = ExtFotos.Contains(ext), video = ExtVideos.Contains(ext);
@@ -136,8 +136,8 @@ namespace ImportarIPhone
                     });
                     n++;
                 }
-                Marshal.ReleaseComObject(it);
-            }
+                return true;
+            });
             return n;
         }
 

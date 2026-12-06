@@ -187,6 +187,48 @@ namespace ImportarIPhone
             return list;
         }
 
+        // Visits each item as it arrives so large device folders are not retained in memory.
+        // The callback must not retain the item; its COM reference is released after the callback.
+        public static void ForEachChild(IShellItem folder, Func<IShellItem, bool> visit)
+        {
+            object o;
+            folder.BindToHandler(IntPtr.Zero, BHID_EnumItems, IID_IEnumShellItems, out o);
+            var en = (IEnumShellItems)o;
+            try
+            {
+                var batch = new IShellItem[32];
+                bool keepGoing = true;
+                while (keepGoing)
+                {
+                    uint got;
+                    int hr = en.Next((uint)batch.Length, batch, out got);
+                    int next = 0;
+                    try
+                    {
+                        for (; next < got; next++)
+                        {
+                            var item = batch[next];
+                            batch[next] = null;
+                            try { keepGoing = item == null || visit(item); }
+                            finally { if (item != null) Marshal.ReleaseComObject(item); }
+                            if (!keepGoing) { next++; break; }
+                        }
+                    }
+                    finally
+                    {
+                        for (; next < got; next++)
+                        {
+                            if (batch[next] != null) Marshal.ReleaseComObject(batch[next]);
+                            batch[next] = null;
+                        }
+                    }
+                    if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                    if (!keepGoing || hr != 0 || got == 0) break;
+                }
+            }
+            finally { Marshal.ReleaseComObject(en); }
+        }
+
         public static string Name(IShellItem item, uint sigdn)
         {
             string s; item.GetDisplayName(sigdn, out s); return s;
