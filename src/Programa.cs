@@ -11,6 +11,7 @@ namespace ImportarIPhone
     static class Programa
     {
         public static bool SinMiniaturas;
+        public static bool PerfLog;
         [DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
 
@@ -32,6 +33,7 @@ namespace ImportarIPhone
                 Ventana.HoyDePrueba = hoy;
             Demo.Activo = args.Contains("--demo");
             SinMiniaturas = args.Contains("--sin-miniaturas");
+            PerfLog = args.Contains("--perf-log");
             var v = new Ventana(Arg(args, "--destino"));
             string captura = Arg(args, "--captura");
             if (captura != null) Pruebas.Configurar(v, captura, args.Contains("--autoprueba"));

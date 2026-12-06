@@ -2,6 +2,7 @@
 // Lists the device's published Internal Storage/DCIM folder names; does not modify or copy media.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 [StructLayout(LayoutKind.Sequential)] struct Key { public Guid fmtid; public uint pid; }
@@ -72,6 +73,7 @@ class WpdProbe {
                 foreach(var item in Children(c,root)) {
                     string n=Name(p,item); Console.WriteLine("  " + n);
                     if(n.Equals("DCIM",StringComparison.OrdinalIgnoreCase)) foreach(var folder in Children(c,item)) Console.WriteLine("    " + Name(p,folder));
+                    else if(n.StartsWith("20",StringComparison.Ordinal)) { var watch=Stopwatch.StartNew(); int children=Children(c,item).Count; Console.WriteLine("    WPD child count="+children+" elapsed_ms="+watch.ElapsedMilliseconds); }
                 }
             }
             dev.Close();

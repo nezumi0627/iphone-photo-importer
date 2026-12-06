@@ -187,7 +187,7 @@ namespace ImportarIPhone
             var en = (IEnumShellItems)o;
             try
             {
-                var batch = new IShellItem[32];
+                var batch = new IShellItem[256];
                 while (true)
                 {
                     uint got;
@@ -222,7 +222,7 @@ namespace ImportarIPhone
             var en = (IEnumShellItems)o;
             try
             {
-                var batch = new IShellItem[32];
+                var batch = new IShellItem[256];
                 bool keepGoing = true;
                 while (keepGoing)
                 {

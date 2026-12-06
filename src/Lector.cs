@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -21,6 +22,8 @@ namespace ImportarIPhone
         public Action<string> Error;
         public Action Terminado;
         public volatile bool Cancelar;
+        long objetosInspeccionados, ticksAtributos, ticksMetadatos;
+        static readonly string RutaLogRendimiento = Path.Combine(Path.GetTempPath(), "iPhonePhotoImporter-perf.log");
 
         static readonly HashSet<string> ExtFotos = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             { ".HEIC", ".HEIF", ".JPG", ".JPEG", ".PNG", ".GIF", ".DNG", ".TIF", ".TIFF", ".WEBP" };
@@ -68,6 +71,7 @@ namespace ImportarIPhone
             try
             {
                 Shell.RefreshPortableDevices();
+                if (Programa.PerfLog) File.WriteAllText(RutaLogRendimiento, "Inicio de medición: " + DateTime.Now.ToString("O") + Environment.NewLine);
                 IShellItem raiz = null;
                 string nombre = null;
                 string ultimoAviso = null;
@@ -105,7 +109,14 @@ namespace ImportarIPhone
                     string mes = Formato.MesDeCarpeta(c.Nombre);
                     if (actual != null && actual.Key != mes) { Cerrar(actual); MesListo(actual); actual = null; }
                     if (actual == null) actual = new MonthSection { Key = mes };
-                    encontrados += Recolectar(c.Item, mes, actual.Items);
+                    objetosInspeccionados = ticksAtributos = ticksMetadatos = 0;
+                    var reloj = Stopwatch.StartNew();
+                    int enCarpeta = Recolectar(c.Item, mes, actual.Items);
+                    encontrados += enCarpeta;
+                    if (Programa.PerfLog)
+                        File.AppendAllText(RutaLogRendimiento, string.Format("{0}\t{1}\tobjetos={2}\tarchivos={3}\ttotal_ms={4}\tatributos_ms={5}\tmetadatos_ms={6}{7}",
+                            DateTime.Now.ToString("O"), c.Nombre, objetosInspeccionados, enCarpeta, reloj.ElapsedMilliseconds,
+                            ticksAtributos * 1000.0 / Stopwatch.Frequency, ticksMetadatos * 1000.0 / Stopwatch.Frequency, Environment.NewLine));
                     leidas++;
                     Progreso(leidas, ordenadas.Count, encontrados);
                 }
@@ -124,7 +135,12 @@ namespace ImportarIPhone
             Shell.ForEachChild(carpeta, it =>
             {
                 if (Cancelar) return false;
-                if (Shell.IsFolder(it)) { n += Recolectar(it, mes, lista); return !Cancelar; }
+                objetosInspeccionados++;
+                long t = Stopwatch.GetTimestamp();
+                bool esCarpeta = Shell.IsFolder(it);
+                ticksAtributos += Stopwatch.GetTimestamp() - t;
+                if (esCarpeta) { n += Recolectar(it, mes, lista); return !Cancelar; }
+                t = Stopwatch.GetTimestamp();
                 string nombre = Shell.GetString(it, Shell.PKEY_FileName) ?? Shell.Name(it, 0);
                 string ext = Path.GetExtension(nombre).ToUpperInvariant();
                 bool foto = ExtFotos.Contains(ext), video = ExtVideos.Contains(ext);
@@ -137,6 +153,7 @@ namespace ImportarIPhone
                     });
                     n++;
                 }
+                ticksMetadatos += Stopwatch.GetTimestamp() - t;
                 return true;
             });
             return n;
