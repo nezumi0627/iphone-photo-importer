@@ -93,7 +93,7 @@ namespace ImportarIPhone
         // Pone todos los textos en el idioma actual (al abrir y al cambiar de idioma)
         void AplicarTextos()
         {
-            Text = NombreApp + (Programa.SinMiniaturas ? L.T(" — miniaturas desactivadas", " — thumbnails disabled") : "");
+            Text = NombreApp;
             lblTitulo.Text = L.T("Fotos del iPhone", "iPhone Photos");
             lnkIdioma.Text = L.Ja ? "English" : L.En ? "Español" : "日本語";
             lblMostrar.Text = L.T("Mostrar:", "Show:");
@@ -273,7 +273,7 @@ namespace ImportarIPhone
             grid = new Cuadricula { Dock = DockStyle.Fill };
             grid.Escala(s);
             grid.Miniatura = m => { Bitmap b; return cache.TryGetValue(m.Id, out b) ? b : null; };
-            grid.PedirMiniaturas = lista => { if (!Programa.SinMiniaturas) miniaturas.Querer(lista); };
+            grid.PedirMiniaturas = lista => miniaturas.Querer(lista);
             grid.SeleccionCambio += (o, e) => { ActualizarSeleccion(); meses.Invalidate(); };
             grid.Abrir += VerEnGrande;
             grid.Desplazado += (o, e) =>
@@ -730,52 +730,56 @@ namespace ImportarIPhone
                 bool desconectado = false;
                 string primerError = null;
                 var conFallo = new HashSet<MediaItem>();
-                for (int i = 0; i < trabajos.Count; i++)
+                WpdSession sesionWpd = null;
+                try
                 {
-                    if (detener) break;
-                    var dueno = trabajos[i].Key;
-                    var archivo = trabajos[i].Value;
-                    int n = i + 1; long h = hechos; var transcurrido = reloj.Elapsed;
-                    EnUI(() => MostrarProgreso(n, trabajos.Count, h, total, transcurrido, archivo.Name));
-
-                    string error = CopiarUno(archivo);
-                    if (error != null && Lector.TelefonoConectado())
+                    for (int i = 0; i < trabajos.Count; i++)
                     {
-                        // Lo más común: el iPhone se bloqueó y ya no deja leer. Esperamos a que lo desbloqueen.
-                        EnUI(() =>
+                        if (detener) break;
+                        var dueno = trabajos[i].Key;
+                        var archivo = trabajos[i].Value;
+                        int n = i + 1; long h = hechos; var transcurrido = reloj.Elapsed;
+                        EnUI(() => MostrarProgreso(n, trabajos.Count, h, total, transcurrido, archivo.Name));
+
+                        string error = CopiarUno(archivo, ref sesionWpd);
+                        if (error != null && Lector.TelefonoConectado())
                         {
-                            lblProgreso.Text = L.T("El iPhone no deja leer las fotos: desbloquéalo para seguir copiando…",
-                                                   "The iPhone won't let the photos be read: unlock it to keep copying…") + "\n" + archivo.Name;
-                        });
-                        var limite = DateTime.UtcNow.AddMinutes(3);
-                        while (error != null && !detener && DateTime.UtcNow < limite)
+                            EnUI(() =>
+                            {
+                                lblProgreso.Text = L.T("El iPhone no deja leer las fotos: desbloquéalo para seguir copiando…",
+                                                       "The iPhone won't let the photos be read: unlock it to keep copying…") + "\n" + archivo.Name;
+                            });
+                            var limite = DateTime.UtcNow.AddMinutes(3);
+                            while (error != null && !detener && DateTime.UtcNow < limite)
+                            {
+                                Thread.Sleep(3000);
+                                if (!Lector.TelefonoConectado()) break;
+                                error = CopiarUno(archivo, ref sesionWpd);
+                            }
+                        }
+                        hechos += archivo.Size;
+                        if (error != null)
                         {
-                            Thread.Sleep(3000);
-                            if (!Lector.TelefonoConectado()) break;
-                            error = CopiarUno(archivo);
+                            fallos++;
+                            conFallo.Add(dueno);
+                            if (primerError == null) primerError = archivo.Name + ": " + error;
+                            if (!Lector.TelefonoConectado()) { desconectado = true; break; }
+                            if (detener) break;
+                        }
+                        bool ultimo = i + 1 >= trabajos.Count || trabajos[i + 1].Key != dueno;
+                        if (ultimo)
+                        {
+                            bool ok = !conFallo.Contains(dueno);
+                            if (ok) bien++;
+                            EnUI(() =>
+                            {
+                                if (ok) { dueno.Imported = true; dueno.Selected = false; }
+                                grid.Invalidate(); meses.Invalidate(); ActualizarSeleccion();
+                            });
                         }
                     }
-                    hechos += archivo.Size;
-                    if (error != null)
-                    {
-                        fallos++;
-                        conFallo.Add(dueno);
-                        if (primerError == null) primerError = archivo.Name + ": " + error;
-                        if (!Lector.TelefonoConectado()) { desconectado = true; break; }
-                        if (detener) break;
-                    }
-                    bool ultimo = i + 1 >= trabajos.Count || trabajos[i + 1].Key != dueno;
-                    if (ultimo)
-                    {
-                        bool ok = !conFallo.Contains(dueno);
-                        if (ok) bien++;
-                        EnUI(() =>
-                        {
-                            if (ok) { dueno.Imported = true; dueno.Selected = false; }
-                            grid.Invalidate(); meses.Invalidate(); ActualizarSeleccion();
-                        });
-                    }
                 }
+                finally { if (sesionWpd != null) sesionWpd.Dispose(); }
                 bool detenido = detener;
                 var duracion = reloj.Elapsed;
                 EnUI(() => TerminarCopia(bien, conFallo.Count, desconectado, detenido, duracion, primerError));
@@ -784,10 +788,23 @@ namespace ImportarIPhone
             hilo.Start();
         }
 
-        string CopiarUno(MediaItem archivo)
+        string CopiarUno(MediaItem archivo, ref WpdSession sesionWpd)
         {
-            try { return biblioteca.Copiar(archivo); }
-            catch (Exception ex) { return ex.Message; }
+            try
+            {
+                if (!String.IsNullOrEmpty(archivo.WpdObjectId) &&
+                    (sesionWpd == null || !String.Equals(sesionWpd.DeviceId, archivo.WpdDeviceId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (sesionWpd != null) sesionWpd.Dispose();
+                    sesionWpd = WpdSession.Open(archivo.WpdDeviceId);
+                }
+                return biblioteca.Copiar(archivo, sesionWpd);
+            }
+            catch (Exception ex)
+            {
+                if (sesionWpd != null) { sesionWpd.Dispose(); sesionWpd = null; }
+                return ex.Message;
+            }
         }
 
         void MostrarProgreso(int n, int total, long hechos, long bytesTotal, TimeSpan transcurrido, string nombre)
@@ -869,9 +886,16 @@ namespace ImportarIPhone
                     if (!fi.Exists || fi.Length != m.Size)
                     {
                         if (fi.Exists) fi.Delete();
-                        IShellItem it = Shell.FromIdList(m.Idl);
-                        try { Shell.CopyTo(it, CarpetaVistaPrevia, m.Name); }
-                        finally { Marshal.ReleaseComObject(it); }
+                        if (!String.IsNullOrEmpty(m.WpdObjectId))
+                        {
+                            using (var sesion = WpdSession.Open(m.WpdDeviceId)) sesion.CopyObject(m.WpdObjectId, ruta, m.Size);
+                        }
+                        else
+                        {
+                            IShellItem it = Shell.FromIdList(m.Idl);
+                            try { Shell.CopyTo(it, CarpetaVistaPrevia, m.Name); }
+                            finally { Marshal.ReleaseComObject(it); }
+                        }
                     }
                     EnUI(() => { ActualizarEstado(); Abrir(ruta); });
                 }

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -22,11 +21,9 @@ namespace ImportarIPhone
         public Action<string> Error;
         public Action Terminado;
         public volatile bool Cancelar;
-        long objetosInspeccionados, ticksAtributos, ticksMetadatos;
-        static readonly string RutaLogRendimiento = Path.Combine(Path.GetTempPath(), "iPhonePhotoImporter-perf.log");
 
         static readonly HashSet<string> ExtFotos = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            { ".HEIC", ".HEIF", ".JPG", ".JPEG", ".PNG", ".GIF", ".DNG", ".TIF", ".TIFF", ".WEBP" };
+            { ".HEIC", ".HEIF", ".JPG", ".JPEG", ".PNG", ".GIF", ".DNG", ".TIF", ".TIFF", ".WEBP", ".AVIF" };
         static readonly HashSet<string> ExtVideos = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             { ".MOV", ".MP4", ".M4V", ".AVI", ".3GP" };
 
@@ -68,37 +65,42 @@ namespace ImportarIPhone
 
         public void Leer()
         {
+            WpdSession sesion = null;
             try
             {
-                Shell.RefreshPortableDevices();
-                if (Programa.PerfLog) File.WriteAllText(RutaLogRendimiento, "Inicio de medición: " + DateTime.Now.ToString("O") + Environment.NewLine);
-                IShellItem raiz = null;
-                string nombre = null;
                 string ultimoAviso = null;
                 while (!Cancelar)
                 {
-                    var tel = BuscarTelefono(out nombre);
-                    string aviso;
-                    // Estado() recibe un código; la ventana lo muestra en el idioma elegido
-                    if (tel == null) aviso = "conectar";
-                    else
+                    string dispositivo = null;
+                    try { dispositivo = WpdSession.FindAppleDeviceId(); } catch { }
+                    string aviso = "conectar";
+                    if (dispositivo != null)
                     {
-                        raiz = Shell.Children(tel).FirstOrDefault(Shell.IsFolder);
-                        if (raiz != null && Shell.Children(raiz).Count > 0) break;
-                        aviso = "desbloquear";
+                        try
+                        {
+                            if (sesion != null) { sesion.Dispose(); sesion = null; }
+                            sesion = WpdSession.Open(dispositivo);
+                            var raiz = sesion.Children("DEVICE").Select(sesion.ReadObject)
+                                .FirstOrDefault(x => x.Name.Equals("Internal Storage", StringComparison.OrdinalIgnoreCase));
+                            if (raiz == null) raiz = sesion.Children("DEVICE").Select(sesion.ReadObject).FirstOrDefault(x => x.IsFolder);
+                            if (raiz != null && sesion.Children(raiz.Id).Count > 0) break;
+                            aviso = "desbloquear";
+                        }
+                        catch { if (sesion != null) { sesion.Dispose(); sesion = null; } aviso = "desbloquear"; }
                     }
                     if (aviso != ultimoAviso) { Estado(aviso); ultimoAviso = aviso; }
+                    if (sesion != null && aviso == "desbloquear") { sesion.Dispose(); sesion = null; }
                     Thread.Sleep(2000);
                 }
                 if (Cancelar) return;
-                Conectado(nombre);
+                Conectado("Apple iPhone");
 
-                var carpetas = Shell.Children(raiz).Where(Shell.IsFolder).ToList();
-                // En algunos iPhone las carpetas de fotos están dentro de DCIM
-                var dcim = carpetas.FirstOrDefault(c => string.Equals(Shell.Name(c, 0), "DCIM", StringComparison.OrdinalIgnoreCase));
-                if (dcim != null) carpetas = Shell.Children(dcim).Where(Shell.IsFolder).ToList();
-                var ordenadas = carpetas.Select(c => new { Item = c, Nombre = Shell.Name(c, 0) })
-                                        .OrderByDescending(c => c.Nombre, StringComparer.OrdinalIgnoreCase).ToList();
+                var almacenamiento = sesion.Children("DEVICE").Select(sesion.ReadObject)
+                    .FirstOrDefault(x => x.Name.Equals("Internal Storage", StringComparison.OrdinalIgnoreCase));
+                var carpetas = almacenamiento == null ? new List<WpdObject>() : sesion.Children(almacenamiento.Id).Select(sesion.ReadObject).ToList();
+                var dcim = carpetas.FirstOrDefault(x => x.IsFolder && x.Name.Equals("DCIM", StringComparison.OrdinalIgnoreCase));
+                if (dcim != null) carpetas = sesion.Children(dcim.Id).Select(sesion.ReadObject).ToList();
+                var ordenadas = carpetas.Where(x => x.IsFolder).OrderByDescending(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
                 MonthSection actual = null;
                 int leidas = 0, encontrados = 0;
@@ -106,17 +108,11 @@ namespace ImportarIPhone
                 foreach (var c in ordenadas)
                 {
                     if (Cancelar) return;
-                    string mes = Formato.MesDeCarpeta(c.Nombre);
+                    string mes = Formato.MesDeCarpeta(c.Name);
                     if (actual != null && actual.Key != mes) { Cerrar(actual); MesListo(actual); actual = null; }
                     if (actual == null) actual = new MonthSection { Key = mes };
-                    objetosInspeccionados = ticksAtributos = ticksMetadatos = 0;
-                    var reloj = Stopwatch.StartNew();
-                    int enCarpeta = Recolectar(c.Item, mes, actual.Items);
+                    int enCarpeta = Recolectar(sesion, c.Id, c.Name, mes, actual.Items);
                     encontrados += enCarpeta;
-                    if (Programa.PerfLog)
-                        File.AppendAllText(RutaLogRendimiento, string.Format("{0}\t{1}\tobjetos={2}\tarchivos={3}\ttotal_ms={4}\tatributos_ms={5}\tmetadatos_ms={6}{7}",
-                            DateTime.Now.ToString("O"), c.Nombre, objetosInspeccionados, enCarpeta, reloj.ElapsedMilliseconds,
-                            ticksAtributos * 1000.0 / Stopwatch.Frequency, ticksMetadatos * 1000.0 / Stopwatch.Frequency, Environment.NewLine));
                     leidas++;
                     Progreso(leidas, ordenadas.Count, encontrados);
                 }
@@ -127,35 +123,30 @@ namespace ImportarIPhone
             {
                 if (!Cancelar) Error(ex.Message);
             }
+            finally { if (sesion != null) sesion.Dispose(); }
         }
 
-        int Recolectar(IShellItem carpeta, string mes, List<MediaItem> lista)
+        int Recolectar(WpdSession sesion, string folderId, string folderName, string mes, List<MediaItem> lista)
         {
             int n = 0;
-            Shell.ForEachChild(carpeta, it =>
+            foreach (string id in sesion.Children(folderId))
             {
-                if (Cancelar) return false;
-                objetosInspeccionados++;
-                long t = Stopwatch.GetTimestamp();
-                bool esCarpeta = Shell.IsFolder(it);
-                ticksAtributos += Stopwatch.GetTimestamp() - t;
-                if (esCarpeta) { n += Recolectar(it, mes, lista); return !Cancelar; }
-                t = Stopwatch.GetTimestamp();
-                string nombre = Shell.GetString(it, Shell.PKEY_FileName) ?? Shell.Name(it, 0);
+                if (Cancelar) break;
+                var item = sesion.ReadObject(id);
+                if (item.IsFolder) { n += Recolectar(sesion, id, item.Name, mes, lista); continue; }
+                string nombre = item.Name;
                 string ext = Path.GetExtension(nombre).ToUpperInvariant();
                 bool foto = ExtFotos.Contains(ext), video = ExtVideos.Contains(ext);
                 if (foto || video)   // los .AAE (ediciones de Apple) y otros archivos internos se ignoran
                 {
                     lista.Add(new MediaItem
                     {
-                        Name = nombre, Ext = ext, Size = Shell.GetSize(it), DateUtc = Shell.GetDate(it),
-                        Idl = Shell.ToIdList(it), Month = mes, IsVideo = video
+                        Name = nombre, Ext = ext, Size = item.Size, WpdDeviceId = sesion.DeviceId,
+                        WpdObjectId = item.Id, Month = mes, IsVideo = video
                     });
                     n++;
                 }
-                ticksMetadatos += Stopwatch.GetTimestamp() - t;
-                return true;
-            });
+            }
             return n;
         }
 
@@ -195,6 +186,8 @@ namespace ImportarIPhone
 
         readonly Control ui;
         readonly int px;
+        WpdSession sesionWpd;
+        string dispositivoWpd;
         readonly object candado = new object();
         List<MediaItem> cola = new List<MediaItem>();
         HashSet<int> visibles = new HashSet<int>();
@@ -319,6 +312,15 @@ namespace ImportarIPhone
         Bitmap Leer(MediaItem m, out bool llena)
         {
             llena = true;
+            if (!String.IsNullOrEmpty(m.WpdObjectId))
+            {
+                if (sesionWpd == null || !String.Equals(dispositivoWpd, m.WpdDeviceId, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (sesionWpd != null) sesionWpd.Dispose();
+                    sesionWpd = WpdSession.Open(m.WpdDeviceId); dispositivoWpd = m.WpdDeviceId;
+                }
+                return sesionWpd.ReadThumbnail(m.WpdObjectId);
+            }
             IShellItem it = Shell.FromIdList(m.Idl);
             try
             {

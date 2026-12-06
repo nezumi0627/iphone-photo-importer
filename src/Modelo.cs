@@ -19,6 +19,8 @@ namespace ImportarIPhone
         public long Size;
         public DateTime? DateUtc;
         public byte[] Idl;           // dirección del archivo dentro del iPhone
+        public string WpdDeviceId;   // PnP device ID usado para lectura y transferencia WPD
+        public string WpdObjectId;   // object ID proporcionado por WPD
         public string Month;         // 2025-08
         public bool IsVideo;
         public MediaItem Companion;  // el video corto de una Live Photo
@@ -152,7 +154,7 @@ namespace ImportarIPhone
         }
 
         // Copia un archivo del iPhone a Destino\AAAA-MM\. Devuelve null si salió bien, o el motivo si falló.
-        public string Copiar(MediaItem m)
+        public string Copiar(MediaItem m, WpdSession sesionWpd)
         {
             string carpetaMes = Path.Combine(Destino, m.Month);
             string final = Path.Combine(carpetaMes, m.Name);
@@ -167,9 +169,18 @@ namespace ImportarIPhone
                 try { f.Attributes = FileAttributes.Normal; f.Delete(); } catch { }
             }
 
-            IShellItem item = Shell.FromIdList(m.Idl);
-            try { Shell.CopyTo(item, temporal.FullName, m.Name); }
-            finally { Marshal.ReleaseComObject(item); }
+            if (!String.IsNullOrEmpty(m.WpdObjectId))
+            {
+                if (sesionWpd == null || !String.Equals(sesionWpd.DeviceId, m.WpdDeviceId, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("WPD session is not open for this iPhone.");
+                sesionWpd.CopyObject(m.WpdObjectId, Path.Combine(temporal.FullName, m.Name), m.Size);
+            }
+            else
+            {
+                IShellItem item = Shell.FromIdList(m.Idl);
+                try { Shell.CopyTo(item, temporal.FullName, m.Name); }
+                finally { Marshal.ReleaseComObject(item); }
+            }
 
             var copiado = new FileInfo(Path.Combine(temporal.FullName, m.Name));
             if (!copiado.Exists) return L.T("no llegó a la PC", "never reached the PC");
