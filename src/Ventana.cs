@@ -732,6 +732,7 @@ namespace ImportarIPhone
                 string primerError = null;
                 var conFallo = new HashSet<MediaItem>();
                 WpdSession sesionWpd = null;
+                int archivosEnSesionWpd = 0;
                 try
                 {
                     for (int i = 0; i < trabajos.Count; i++)
@@ -745,11 +746,17 @@ namespace ImportarIPhone
                         string error = CopiarUno(archivo, ref sesionWpd);
                         bool dispositivoSinRespuestaArchivo = error != null &&
                             error.IndexOf("HRESULT 0x802A0006", StringComparison.OrdinalIgnoreCase) >= 0;
+                        bool videoGrandeNoDisponible = error != null && archivo.IsVideo && archivo.Size >= 512L * 1024 * 1024 &&
+                            (error.IndexOf("HRESULT 0x800700AA", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             error.IndexOf("HRESULT 0x8007001E", StringComparison.OrdinalIgnoreCase) >= 0);
                         bool noReintentar = error != null &&
                             (error.IndexOf("HRESULT 0x80070490", StringComparison.OrdinalIgnoreCase) >= 0 ||
                              error.IndexOf("FileNotFoundException", StringComparison.OrdinalIgnoreCase) >= 0 ||
                              error.IndexOf("WPD transfer size mismatch", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                             dispositivoSinRespuestaArchivo);
+                             dispositivoSinRespuestaArchivo || videoGrandeNoDisponible);
+                        if (videoGrandeNoDisponible)
+                            error = L.T("大容量動画をUSBから読み取れませんでした。iCloud写真を使っている場合は、オリジナルをiPhoneにダウンロードしてから再試行してください。",
+                                        "The large video could not be read over USB. If you use iCloud Photos, download the original to the iPhone and retry.");
                         if (error != null && !noReintentar && Lector.TelefonoConectado())
                         {
                             EnUI(() =>
@@ -788,6 +795,14 @@ namespace ImportarIPhone
                                 grid.Invalidate(); meses.Invalidate(); ActualizarSeleccion();
                             });
                         }
+                        if (sesionWpd != null)
+                        {
+                            if (++archivosEnSesionWpd >= 50)
+                            {
+                                sesionWpd.Dispose(); sesionWpd = null; archivosEnSesionWpd = 0;
+                            }
+                        }
+                        else archivosEnSesionWpd = 0;
                     }
                 }
                 finally { if (sesionWpd != null) sesionWpd.Dispose(); }
