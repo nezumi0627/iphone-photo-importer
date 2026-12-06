@@ -21,6 +21,7 @@ namespace ImportarIPhone
         public byte[] Idl;           // dirección del archivo dentro del iPhone
         public string WpdDeviceId;   // PnP device ID usado para lectura y transferencia WPD
         public string WpdObjectId;   // object ID proporcionado por WPD
+        public string WpdPersistentUniqueId; // ID estable de WPD, válido entre sesiones
         public string Month;         // 2025-08
         public bool IsVideo;
         public MediaItem Companion;  // el video corto de una Live Photo
@@ -173,7 +174,8 @@ namespace ImportarIPhone
             {
                 if (sesionWpd == null || !String.Equals(sesionWpd.DeviceId, m.WpdDeviceId, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("WPD session is not open for this iPhone.");
-                sesionWpd.CopyObject(m.WpdObjectId, Path.Combine(temporal.FullName, m.Name), m.Size);
+                string currentObjectId = sesionWpd.ResolveObjectId(m.WpdPersistentUniqueId);
+                sesionWpd.CopyObject(currentObjectId, Path.Combine(temporal.FullName, m.Name), m.Size);
             }
             else
             {

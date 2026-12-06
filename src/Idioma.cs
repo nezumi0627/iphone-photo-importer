@@ -78,8 +78,8 @@ namespace ImportarIPhone
             { "Done: ", "完了：" },
             { " copied", "件をコピー" },
             { " in ", "、所要時間 " },
-            { "The iPhone won't let the photos be read: unlock it to keep copying…", "iPhoneのロックを解除してください。解除後にコピーを続けます…" },
-            { " couldn't be copied (they're still selected so you can retry). Make sure the iPhone is unlocked.\nReason: ", "件をコピーできませんでした。再試行できるよう選択状態にしています。iPhoneのロックを確認してください。\n原因：" },
+            { "A read error occurred. Retrying the file…", "読み取りエラーが発生しました。ファイルを再試行中…" },
+            { " couldn't be copied (they're still selected so you can retry). Check the connection and file availability.\nReason: ", "件をコピーできませんでした。再試行できるよう選択状態にしています。接続とファイルを確認してください。\n原因：" },
             { "The iPhone was disconnected. ", "iPhoneとの接続が切れました。" },
             { " Reconnect it and click “Reload”.", " 再接続して「再読み込み」を押してください。" },
             { "Opening ", "開いています：" },
@@ -87,7 +87,7 @@ namespace ImportarIPhone
             { "Windows couldn't open the file:\n\n", "Windowsでファイルを開けませんでした。\n\n" },
             { "Choose the folder where your iPhone photos and videos will be saved", "iPhoneの写真や動画を保存するフォルダーを選んでください" },
             { "Still copying. Do you want to stop and exit?\n\nEverything copied so far is kept.", "コピー中です。停止して終了しますか？\n\nここまでにコピーしたファイルは保存されています。" },
-            { " (is the iPhone locked? unlock it and try again): ", "（iPhoneがロック中の場合は解除して再試行してください）：" },
+            { " (check the connection and try again): ", "（接続を確認して再試行してください）：" },
             { " min", "分" }, { " h ", "時間" }
         };
 

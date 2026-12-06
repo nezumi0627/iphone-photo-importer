@@ -33,6 +33,32 @@ namespace ImportarIPhone
         void EnumObjects(uint flags, [MarshalAs(UnmanagedType.LPWStr)] string parent, IWpdValues filter, out IWpdEnumIds result);
         void Properties(out IWpdProperties properties);
         void Transfer(out IWpdResources resources);
+        void CreateObjectWithPropertiesOnly(IntPtr values, IntPtr objectId);
+        void CreateObjectWithPropertiesAndData(IntPtr values, IntPtr stream, IntPtr optimalBufferSize, IntPtr cookie);
+        void Delete(uint options, IntPtr objectIds, IntPtr results);
+        void GetObjectIDsFromPersistentUniqueIDs(IWpdPropVariantCollection persistentIds, out IWpdPropVariantCollection objectIds);
+        void Cancel();
+        void Move(IntPtr objectIds, IntPtr destinationFolderId, IntPtr results);
+        void Copy(IntPtr objectIds, IntPtr destinationFolderId, IntPtr results);
+    }
+
+    [ComImport, Guid("89b2e422-4f1b-4316-bcef-a44afea83eb3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IWpdPropVariantCollection
+    {
+        void GetCount(out uint count);
+        void GetAt(uint index, ref WpdPropVariant value);
+        void Add(ref WpdPropVariant value);
+        void GetType(out ushort type);
+        void ChangeType(ushort type);
+        void Clear();
+        void RemoveAt(uint index);
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    struct WpdPropVariant
+    {
+        [FieldOffset(0)] public ushort Type;
+        [FieldOffset(8)] public IntPtr StringValue;
     }
 
     [ComImport, Guid("10ece955-cf41-4728-bfa0-41eedf1bbf19"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -84,22 +110,24 @@ namespace ImportarIPhone
 
     public sealed class WpdObject
     {
-        public string Id, Name;
+        public string Id, Name, PersistentUniqueId;
         public long Size;
         public bool IsFolder;
     }
 
-    // One WPD session is owned by one STA thread. Object IDs remain valid when a later session
-    // is opened for thumbnail or file transfer, as verified with the connected iPhone.
+    // One WPD session is owned by one STA thread. Object IDs are session-scoped; resolve saved
+    // persistent unique IDs to current object IDs before transferring media.
     public sealed class WpdSession : IDisposable
     {
         const string DeviceRoot = "DEVICE";
         static readonly Guid ManagerClass = new Guid("0af10cec-2ecd-4b92-9581-34f6ae0637f3");
         static readonly Guid DeviceClass = new Guid("728a21c5-3d9e-48d7-9810-864848f0f404");
         static readonly Guid ValuesClass = new Guid("0c15d503-d017-47ce-9016-7b3f978721cc");
+        static readonly Guid PropVariantCollectionClass = new Guid("08a99e2f-6d6d-4b80-af5a-baf2bcbe4cb9");
         static readonly Guid ObjectProperties = new Guid("EF6B490D-5CD8-437A-AFFC-DA8B60EE4A3C");
         static readonly Guid FolderType = new Guid("27E2E392-A111-48E0-AB0C-E17705A05F85");
         static readonly WpdKey ObjectName = new WpdKey { Format = new Guid("EF6B490D-5CD8-437A-AFFC-DA8B60EE4A3C"), Id = 4 };
+        static readonly WpdKey PersistentUniqueId = new WpdKey { Format = new Guid("EF6B490D-5CD8-437A-AFFC-DA8B60EE4A3C"), Id = 5 };
         static readonly WpdKey ObjectSize = new WpdKey { Format = new Guid("EF6B490D-5CD8-437A-AFFC-DA8B60EE4A3C"), Id = 11 };
         static readonly WpdKey OriginalName = new WpdKey { Format = new Guid("EF6B490D-5CD8-437A-AFFC-DA8B60EE4A3C"), Id = 12 };
         static readonly WpdKey ContentType = new WpdKey { Format = new Guid("EF6B490D-5CD8-437A-AFFC-DA8B60EE4A3C"), Id = 7 };
@@ -110,6 +138,7 @@ namespace ImportarIPhone
         readonly IWpdContent content;
         readonly IWpdProperties properties;
         readonly IWpdResources resources;
+        readonly Dictionary<string, string> currentObjectIds = new Dictionary<string, string>(StringComparer.Ordinal);
         public string DeviceId { get; private set; }
 
         WpdSession(string deviceId)
@@ -173,9 +202,10 @@ namespace ImportarIPhone
             {
                 string name = ReadString(values, ObjectName);
                 if (String.IsNullOrEmpty(name)) name = ReadString(values, OriginalName);
+                string persistentUniqueId = ReadString(values, PersistentUniqueId);
                 ulong size = 0; var sizeKey = ObjectSize; values.GetUnsignedLargeIntegerValue(ref sizeKey, out size);
                 Guid type = Guid.Empty; var typeKey = ContentType; values.GetGuidValue(ref typeKey, out type);
-                return new WpdObject { Id = id, Name = name ?? "", Size = size > Int64.MaxValue ? 0 : (long)size, IsFolder = type == FolderType };
+                return new WpdObject { Id = id, PersistentUniqueId = persistentUniqueId, Name = name ?? "", Size = size > Int64.MaxValue ? 0 : (long)size, IsFolder = type == FolderType };
             }
             finally { Release(values); }
         }
@@ -184,6 +214,46 @@ namespace ImportarIPhone
         {
             string value; return values.GetStringValue(ref key, out value) == 0 ? value : null;
         }
+
+        public string ResolveObjectId(string persistentUniqueId)
+        {
+            if (String.IsNullOrEmpty(persistentUniqueId))
+                throw new IOException("WPD persistent unique ID is missing; refusing to use an object ID from an earlier session.");
+            string current;
+            if (currentObjectIds.TryGetValue(persistentUniqueId, out current)) return current;
+
+            object collectionObject = null, resultObject = null;
+            IntPtr inputString = IntPtr.Zero;
+            var output = new WpdPropVariant();
+            try
+            {
+                collectionObject = Activator.CreateInstance(Type.GetTypeFromCLSID(PropVariantCollectionClass));
+                var input = (IWpdPropVariantCollection)collectionObject;
+                inputString = Marshal.StringToCoTaskMemUni(persistentUniqueId);
+                var value = new WpdPropVariant { Type = 31, StringValue = inputString }; // VT_LPWSTR
+                input.Add(ref value);
+                IWpdPropVariantCollection results;
+                content.GetObjectIDsFromPersistentUniqueIDs(input, out results);
+                resultObject = results;
+                uint count; results.GetCount(out count);
+                if (count == 0) throw new FileNotFoundException("WPD could not resolve the persistent ID in the current iPhone session.");
+                results.GetAt(0, ref output);
+                current = output.Type == 31 && output.StringValue != IntPtr.Zero ? Marshal.PtrToStringUni(output.StringValue) : null;
+                if (String.IsNullOrEmpty(current)) throw new FileNotFoundException("WPD no longer exposes this item in the current iPhone session.");
+                currentObjectIds[persistentUniqueId] = current;
+                return current;
+            }
+            finally
+            {
+                if (output.Type != 0) PropVariantClear(ref output);
+                if (inputString != IntPtr.Zero) Marshal.FreeCoTaskMem(inputString);
+                Release(resultObject);
+                Release(collectionObject);
+            }
+        }
+
+        [DllImport("ole32.dll", PreserveSig = true)]
+        static extern int PropVariantClear(ref WpdPropVariant value);
 
         public Bitmap ReadThumbnail(string objectId)
         {

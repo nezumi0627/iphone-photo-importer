@@ -142,7 +142,8 @@ namespace ImportarIPhone
                     lista.Add(new MediaItem
                     {
                         Name = nombre, Ext = ext, Size = item.Size, WpdDeviceId = sesion.DeviceId,
-                        WpdObjectId = item.Id, Month = mes, IsVideo = video
+                        WpdObjectId = item.Id, WpdPersistentUniqueId = item.PersistentUniqueId,
+                        Month = mes, IsVideo = video
                     });
                     n++;
                 }

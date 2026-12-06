@@ -742,12 +742,15 @@ namespace ImportarIPhone
                         EnUI(() => MostrarProgreso(n, trabajos.Count, h, total, transcurrido, archivo.Name));
 
                         string error = CopiarUno(archivo, ref sesionWpd);
-                        if (error != null && Lector.TelefonoConectado())
+                        bool noReintentar = error != null &&
+                            (error.IndexOf("HRESULT 0x80070490", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             error.IndexOf("FileNotFoundException", StringComparison.OrdinalIgnoreCase) >= 0);
+                        if (error != null && !noReintentar && Lector.TelefonoConectado())
                         {
                             EnUI(() =>
                             {
-                                lblProgreso.Text = L.T("El iPhone no deja leer las fotos: desbloquéalo para seguir copiando…",
-                                                       "The iPhone won't let the photos be read: unlock it to keep copying…") + "\n" + archivo.Name;
+                                lblProgreso.Text = L.T("Se produjo un error de lectura. Reintentando el archivo…",
+                                                       "A read error occurred. Retrying the file…") + "\n" + archivo.Name;
                             });
                             var limite = DateTime.UtcNow.AddMinutes(3);
                             while (error != null && !detener && DateTime.UtcNow < limite)
@@ -756,6 +759,8 @@ namespace ImportarIPhone
                                 if (!Lector.TelefonoConectado()) break;
                                 error = CopiarUno(archivo, ref sesionWpd);
                             }
+                            if (error == null)
+                                EnUI(() => MostrarProgreso(n, trabajos.Count, hechos, total, reloj.Elapsed, archivo.Name));
                         }
                         hechos += archivo.Size;
                         if (error != null)
@@ -803,8 +808,20 @@ namespace ImportarIPhone
             catch (Exception ex)
             {
                 if (sesionWpd != null) { sesionWpd.Dispose(); sesionWpd = null; }
-                return ex.Message;
+                RegistrarErrorCopia(ex);
+                return string.Format("HRESULT 0x{0:X8} ({1}): {2}", ex.HResult, ex.GetType().Name, ex.Message);
             }
+        }
+
+        static void RegistrarErrorCopia(Exception ex)
+        {
+            try
+            {
+                string ruta = Path.Combine(Path.GetTempPath(), "iPhonePhotoImporter-copy-errors.log");
+                File.AppendAllText(ruta, DateTime.Now.ToString("O") + " HRESULT=0x" + ex.HResult.ToString("X8") +
+                    " Type=" + ex.GetType().FullName + " Message=" + ex.Message + Environment.NewLine);
+            }
+            catch { }
         }
 
         void MostrarProgreso(int n, int total, long hechos, long bytesTotal, TimeSpan transcurrido, string nombre)
@@ -833,8 +850,8 @@ namespace ImportarIPhone
                          (bien == 1 ? L.T(" copiada", " copied") : L.T(" copiadas", " copied")) + L.T(" en ", " in ") + Formato.Duracion(duracion) + ".";
             if (fallos > 0)
                 msg += "  " + Formato.Numero(fallos) +
-                       L.T(" no se pudieron copiar (siguen seleccionadas para reintentar). Revisa que el iPhone esté desbloqueado.\nMotivo: ",
-                           " couldn't be copied (they're still selected so you can retry). Make sure the iPhone is unlocked.\nReason: ") + primerError;
+                       L.T(" no se pudieron copiar (siguen seleccionadas para reintentar). Comprueba la conexión y el archivo.\nMotivo: ",
+                           " couldn't be copied (they're still selected so you can retry). Check the connection and file availability.\nReason: ") + primerError;
             if (desconectado)
                 msg = L.T("Se desconectó el iPhone. ", "The iPhone was disconnected. ") + msg +
                       L.T(" Vuelve a conectarlo y toca «Volver a leer».", " Reconnect it and click “Reload”.");
@@ -902,8 +919,8 @@ namespace ImportarIPhone
                 catch (Exception ex)
                 {
                     EnUI(() => lblEstado.Text = L.T("No se pudo abrir ", "Couldn't open ") + m.Name +
-                                                L.T(" (¿el iPhone está bloqueado? desbloquéalo y vuelve a intentar): ",
-                                                    " (is the iPhone locked? unlock it and try again): ") + ex.Message);
+                                                L.T(" (comprueba la conexión e inténtalo de nuevo): ",
+                                                    " (check the connection and try again): ") + ex.Message);
                 }
             }) { IsBackground = true };
             hilo.SetApartmentState(ApartmentState.STA);
