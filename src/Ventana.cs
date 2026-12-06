@@ -728,6 +728,7 @@ namespace ImportarIPhone
                 long hechos = 0;
                 int bien = 0, fallos = 0;
                 bool desconectado = false;
+                bool dispositivoSinRespuesta = false;
                 string primerError = null;
                 var conFallo = new HashSet<MediaItem>();
                 WpdSession sesionWpd = null;
@@ -742,9 +743,13 @@ namespace ImportarIPhone
                         EnUI(() => MostrarProgreso(n, trabajos.Count, h, total, transcurrido, archivo.Name));
 
                         string error = CopiarUno(archivo, ref sesionWpd);
+                        bool dispositivoSinRespuestaArchivo = error != null &&
+                            error.IndexOf("HRESULT 0x802A0006", StringComparison.OrdinalIgnoreCase) >= 0;
                         bool noReintentar = error != null &&
                             (error.IndexOf("HRESULT 0x80070490", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                             error.IndexOf("FileNotFoundException", StringComparison.OrdinalIgnoreCase) >= 0);
+                             error.IndexOf("FileNotFoundException", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             error.IndexOf("WPD transfer size mismatch", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             dispositivoSinRespuestaArchivo);
                         if (error != null && !noReintentar && Lector.TelefonoConectado())
                         {
                             EnUI(() =>
@@ -769,6 +774,7 @@ namespace ImportarIPhone
                             conFallo.Add(dueno);
                             if (primerError == null) primerError = archivo.Name + ": " + error;
                             if (!Lector.TelefonoConectado()) { desconectado = true; break; }
+                            if (dispositivoSinRespuestaArchivo) { dispositivoSinRespuesta = true; break; }
                             if (detener) break;
                         }
                         bool ultimo = i + 1 >= trabajos.Count || trabajos[i + 1].Key != dueno;
@@ -787,7 +793,7 @@ namespace ImportarIPhone
                 finally { if (sesionWpd != null) sesionWpd.Dispose(); }
                 bool detenido = detener;
                 var duracion = reloj.Elapsed;
-                EnUI(() => TerminarCopia(bien, conFallo.Count, desconectado, detenido, duracion, primerError));
+                EnUI(() => TerminarCopia(bien, conFallo.Count, desconectado, dispositivoSinRespuesta, detenido, duracion, primerError));
             }) { IsBackground = true, Name = "Copia" };
             hilo.SetApartmentState(ApartmentState.STA);
             hilo.Start();
@@ -808,17 +814,18 @@ namespace ImportarIPhone
             catch (Exception ex)
             {
                 if (sesionWpd != null) { sesionWpd.Dispose(); sesionWpd = null; }
-                RegistrarErrorCopia(ex);
+                RegistrarErrorCopia(ex, archivo);
                 return string.Format("HRESULT 0x{0:X8} ({1}): {2}", ex.HResult, ex.GetType().Name, ex.Message);
             }
         }
 
-        static void RegistrarErrorCopia(Exception ex)
+        static void RegistrarErrorCopia(Exception ex, MediaItem archivo)
         {
             try
             {
                 string ruta = Path.Combine(Path.GetTempPath(), "iPhonePhotoImporter-copy-errors.log");
-                File.AppendAllText(ruta, DateTime.Now.ToString("O") + " HRESULT=0x" + ex.HResult.ToString("X8") +
+                File.AppendAllText(ruta, DateTime.Now.ToString("O") + " File=" + archivo.Name + " Expected=" + archivo.Size +
+                    " PuidPresent=" + !String.IsNullOrEmpty(archivo.WpdPersistentUniqueId) + " HRESULT=0x" + ex.HResult.ToString("X8") +
                     " Type=" + ex.GetType().FullName + " Message=" + ex.Message + Environment.NewLine);
             }
             catch { }
@@ -838,7 +845,7 @@ namespace ImportarIPhone
                                Formato.Tamano(hechos) + L.T(" de ", " of ") + Formato.Tamano(bytesTotal) + resto + "\n" + nombre;
         }
 
-        void TerminarCopia(int bien, int fallos, bool desconectado, bool detenido, TimeSpan duracion, string primerError)
+        void TerminarCopia(int bien, int fallos, bool desconectado, bool dispositivoSinRespuesta, bool detenido, TimeSpan duracion, string primerError)
         {
             copiando = false; detener = false;
             biblioteca.LimpiarTemporal();
@@ -855,6 +862,9 @@ namespace ImportarIPhone
             if (desconectado)
                 msg = L.T("Se desconectó el iPhone. ", "The iPhone was disconnected. ") + msg +
                       L.T(" Vuelve a conectarlo y toca «Volver a leer».", " Reconnect it and click “Reload”.");
+            if (dispositivoSinRespuesta)
+                msg = L.T("iPhoneのUSB応答が停止したため中断しました。iPhoneを再接続して「再読み込み」を押してください。\n",
+                          "The iPhone stopped responding over USB. Reconnect it and click “Reload”.\n") + msg;
             lblProgreso.Text = msg;
             AplicarFiltro();
             ActualizarEstado();

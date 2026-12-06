@@ -119,6 +119,7 @@ namespace ImportarIPhone
     // persistent unique IDs to current object IDs before transferring media.
     public sealed class WpdSession : IDisposable
     {
+        static readonly object StreamTransferLock = new object();
         const string DeviceRoot = "DEVICE";
         static readonly Guid ManagerClass = new Guid("0af10cec-2ecd-4b92-9581-34f6ae0637f3");
         static readonly Guid DeviceClass = new Guid("728a21c5-3d9e-48d7-9810-864848f0f404");
@@ -257,11 +258,19 @@ namespace ImportarIPhone
 
         public Bitmap ReadThumbnail(string objectId)
         {
-            using (var data = ReadResource(objectId, ThumbnailResource, 16 * 1024 * 1024))
-            using (var image = Image.FromStream(data, false, true)) return new Bitmap(image);
+            lock (StreamTransferLock)
+            {
+                using (var data = ReadResource(objectId, ThumbnailResource, 16 * 1024 * 1024))
+                using (var image = Image.FromStream(data, false, true)) return new Bitmap(image);
+            }
         }
 
         public void CopyObject(string objectId, string destinationPath, long expectedSize)
+        {
+            lock (StreamTransferLock) CopyObjectLocked(objectId, destinationPath, expectedSize);
+        }
+
+        void CopyObjectLocked(string objectId, string destinationPath, long expectedSize)
         {
             uint optimal = 0; IStream stream = null; IntPtr readCount = Marshal.AllocHGlobal(sizeof(int));
             try
@@ -280,7 +289,17 @@ namespace ImportarIPhone
                     }
                     output.Flush(true);
                 }
-                if (expectedSize > 0 && total != expectedSize) throw new IOException("WPD transfer size mismatch: expected " + expectedSize + ", received " + total + ".");
+                if (expectedSize > 0 && total != expectedSize)
+                {
+                    string details = "";
+                    try
+                    {
+                        var current = ReadObject(objectId);
+                        details = " Current object='" + current.Name + "', metadata size=" + current.Size + ".";
+                    }
+                    catch (Exception ex) { details = " Metadata check failed: 0x" + ex.HResult.ToString("X8") + "."; }
+                    throw new IOException("WPD transfer size mismatch: expected " + expectedSize + ", received " + total + "." + details);
+                }
             }
             catch { try { if (File.Exists(destinationPath)) File.Delete(destinationPath); } catch { } throw; }
             finally { if (stream != null) Release(stream); Marshal.FreeHGlobal(readCount); }
