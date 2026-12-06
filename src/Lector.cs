@@ -67,6 +67,7 @@ namespace ImportarIPhone
         {
             try
             {
+                Shell.RefreshPortableDevices();
                 IShellItem raiz = null;
                 string nombre = null;
                 string ultimoAviso = null;
@@ -184,7 +185,7 @@ namespace ImportarIPhone
         readonly Dictionary<int, Reintento> provisionales = new Dictionary<int, Reintento>();
         readonly AutoResetEvent senal = new AutoResetEvent(false);
         public Action<MediaItem, Bitmap> Lista;   // se llama en el hilo de la ventana
-        public Action<bool> AvisoBloqueo;         // true: el iPhone no entrega miniaturas (casi siempre: está bloqueado)
+        public Action<bool> AvisoBloqueo;         // true: varias miniaturas no se pudieron obtener; la causa no se conoce
         int fallosSeguidos;
 
         public Miniaturas(Control ui, int px)

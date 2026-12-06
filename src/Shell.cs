@@ -90,8 +90,16 @@ namespace ImportarIPhone
         void GetAnyOperationsAborted([MarshalAs(UnmanagedType.Bool)] out bool pfAnyOperationsAborted);
     }
 
+    [ComImport, Guid("a1567595-4c2f-4574-a6fa-ecef917b9a40"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPortableDeviceManager
+    {
+        void GetDevices(IntPtr deviceIds, ref uint count);
+        void RefreshDeviceList();
+    }
+
     public static class Shell
     {
+        static readonly Guid CLSID_PortableDeviceManager = new Guid("0af10cec-2ecd-4b92-9581-34f6ae0637f3");
         public static readonly Guid BHID_EnumItems = new Guid("94f60519-2850-4924-aa5a-d15e84868039");
         public static readonly Guid IID_IEnumShellItems = new Guid("70629033-e363-4a28-a567-0db78006e6d7");
         public static readonly Guid IID_IShellItem = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
@@ -120,6 +128,24 @@ namespace ImportarIPhone
         static extern void CoTaskMemFree(IntPtr p);
         [DllImport("gdi32.dll")]
         static extern bool DeleteObject(IntPtr h);
+        [DllImport("shell32.dll")]
+        static extern void SHChangeNotify(uint eventId, uint flags, IntPtr item1, IntPtr item2);
+
+        // Refresh Microsoft's WPD device list before reading the Shell namespace. Some iPhones
+        // expose newly created month folders to WPD before Explorer's cached list catches up.
+        public static void RefreshPortableDevices()
+        {
+            object manager = null;
+            try
+            {
+                var type = Type.GetTypeFromCLSID(CLSID_PortableDeviceManager);
+                manager = Activator.CreateInstance(type);
+                ((IPortableDeviceManager)manager).RefreshDeviceList();
+            }
+            catch { }
+            finally { if (manager != null && Marshal.IsComObject(manager)) Marshal.ReleaseComObject(manager); }
+            try { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } catch { }
+        }
 
         public static IShellItem FromParsingName(string path)
         {

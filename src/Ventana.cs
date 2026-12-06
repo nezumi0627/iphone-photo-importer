@@ -418,8 +418,8 @@ namespace ImportarIPhone
                     break;
             }
             if (iPhoneBloqueado)
-                estado = L.T("⚠  Tu iPhone está bloqueado: desbloquéalo para ver las fotos y poder copiarlas.",
-                             "⚠  Your iPhone is locked: unlock it to see your photos and copy them.");
+                estado = L.T("⚠  No se pudieron cargar algunas miniaturas. Comprueba la conexión y que el iPhone esté desbloqueado.",
+                             "⚠  Some thumbnails couldn't be loaded. Check the connection and make sure the iPhone is unlocked.");
             lblEstado.ForeColor = iPhoneBloqueado ? Color.FromArgb(196, 110, 0) : Cuadricula.ColorSecundario;
             lblEstado.Text = estado;
             if (grid.TextoVacio != vacio) { grid.TextoVacio = vacio; grid.Invalidate(); }

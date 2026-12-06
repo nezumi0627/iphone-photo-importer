@@ -47,7 +47,7 @@ namespace ImportarIPhone
             { " folders  ·  ", "個のフォルダー  ·  " },
             { " files found. You can start choosing.", "件を検出しました。写真を選べます。" },
             { "The iPhone isn't showing any photos or videos. Unlock it and click “Reload”.", "iPhoneに写真や動画が表示されません。ロックを解除して「再読み込み」を押してください。" },
-            { "⚠  Your iPhone is locked: unlock it to see your photos and copy them.", "⚠ iPhoneがロックされています。写真の表示とコピーにはロック解除が必要です。" },
+            { "⚠  Some thumbnails couldn't be loaded. Check the connection and make sure the iPhone is unlocked.", "⚠ 一部のサムネイルを読み込めません。接続とiPhoneのロック状態を確認してください。" },
             { " photos and videos (", "件の写真・動画（" },
             { " not on this PC yet", "件はPCに未保存" },
             { "everything is on this PC", "すべてPCに保存済み" },
