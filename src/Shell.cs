@@ -53,7 +53,7 @@ namespace ImportarIPhone
     [ComImport, Guid("70629033-e363-4a28-a567-0db78006e6d7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IEnumShellItems
     {
-        [PreserveSig] int Next(uint celt, [MarshalAs(UnmanagedType.Interface)] out IShellItem rgelt, out uint pceltFetched);
+        [PreserveSig] int Next(uint celt, [Out, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.Interface, SizeParamIndex = 0)] IShellItem[] rgelt, out uint pceltFetched);
         void Skip(uint celt);
         void Reset();
         void Clone(out IEnumShellItems ppenum);
@@ -159,14 +159,31 @@ namespace ImportarIPhone
             object o;
             folder.BindToHandler(IntPtr.Zero, BHID_EnumItems, IID_IEnumShellItems, out o);
             var en = (IEnumShellItems)o;
-            while (true)
+            try
             {
-                IShellItem child; uint got;
-                int hr = en.Next(1, out child, out got);
-                if (hr != 0 || got == 0 || child == null) break;
-                list.Add(child);
+                var batch = new IShellItem[32];
+                while (true)
+                {
+                    uint got;
+                    int hr = en.Next((uint)batch.Length, batch, out got);
+                    for (int i = 0; i < got; i++)
+                    {
+                        if (batch[i] != null) list.Add(batch[i]);
+                        batch[i] = null;
+                    }
+                    if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                    if (hr != 0 || got == 0) break;
+                }
             }
-            Marshal.ReleaseComObject(en);
+            catch
+            {
+                foreach (var item in list) Marshal.ReleaseComObject(item);
+                throw;
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(en);
+            }
             return list;
         }
 
