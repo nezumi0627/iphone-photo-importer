@@ -10,6 +10,7 @@ namespace ImportarIPhone
 {
     static class Programa
     {
+        public static bool SinMiniaturas;
         [DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
 
@@ -30,6 +31,7 @@ namespace ImportarIPhone
                                   System.Globalization.DateTimeStyles.AdjustToUniversal, out hoy))
                 Ventana.HoyDePrueba = hoy;
             Demo.Activo = args.Contains("--demo");
+            SinMiniaturas = args.Contains("--sin-miniaturas");
             var v = new Ventana(Arg(args, "--destino"));
             string captura = Arg(args, "--captura");
             if (captura != null) Pruebas.Configurar(v, captura, args.Contains("--autoprueba"));

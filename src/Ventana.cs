@@ -93,7 +93,7 @@ namespace ImportarIPhone
         // Pone todos los textos en el idioma actual (al abrir y al cambiar de idioma)
         void AplicarTextos()
         {
-            Text = NombreApp;
+            Text = NombreApp + (Programa.SinMiniaturas ? L.T(" — miniaturas desactivadas", " — thumbnails disabled") : "");
             lblTitulo.Text = L.T("Fotos del iPhone", "iPhone Photos");
             lnkIdioma.Text = L.Ja ? "English" : L.En ? "Español" : "日本語";
             lblMostrar.Text = L.T("Mostrar:", "Show:");
@@ -273,7 +273,7 @@ namespace ImportarIPhone
             grid = new Cuadricula { Dock = DockStyle.Fill };
             grid.Escala(s);
             grid.Miniatura = m => { Bitmap b; return cache.TryGetValue(m.Id, out b) ? b : null; };
-            grid.PedirMiniaturas = lista => miniaturas.Querer(lista);
+            grid.PedirMiniaturas = lista => { if (!Programa.SinMiniaturas) miniaturas.Querer(lista); };
             grid.SeleccionCambio += (o, e) => { ActualizarSeleccion(); meses.Invalidate(); };
             grid.Abrir += VerEnGrande;
             grid.Desplazado += (o, e) =>

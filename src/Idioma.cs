@@ -27,6 +27,7 @@ namespace ImportarIPhone
             { "✓ On PC", "✓ PCに保存済み" },
             { "iPhone Photo Importer", "iPhone写真取り込み" },
             { "iPhone Photos", "iPhoneの写真" },
+            { " — thumbnails disabled", " — サムネイル取得なし（速度確認用）" },
             { "Show:", "表示：" },
             { "Everything", "すべて" },
             { "Photos only", "写真のみ" },
