@@ -95,7 +95,7 @@ namespace ImportarIPhone
         {
             Text = NombreApp;
             lblTitulo.Text = L.T("Fotos del iPhone", "iPhone Photos");
-            lnkIdioma.Text = L.En ? "Español" : "English";
+            lnkIdioma.Text = L.Ja ? "English" : L.En ? "Español" : "日本語";
             lblMostrar.Text = L.T("Mostrar:", "Show:");
             int modo = Math.Max(0, cmbMostrar.SelectedIndex);
             cmbMostrar.Items.Clear();
@@ -122,7 +122,7 @@ namespace ImportarIPhone
         void CambiarIdioma()
         {
             if (copiando) return;
-            L.Cambiar(!L.En);
+            L.CambiarSiguiente();
             AplicarTextos();
         }
 
@@ -427,9 +427,8 @@ namespace ImportarIPhone
 
         // ------------------------------------------------------------ aviso: "¿faltan fotos más nuevas?"
         //
-        // A veces el iPhone se queda con una lista vieja de lo que comparte por el cable y no muestra
-        // las fotos más recientes. Desde la PC no se puede arreglar, pero sí detectar: si lo más nuevo
-        // que comparte tiene más de 45 días, avisamos y explicamos cómo arreglarlo en el iPhone.
+        // La fecha modificada de Windows no es la fecha en que se tomó una foto. Usamos el mes
+        // que el iPhone publica en el nombre de la carpeta (AAAA-MM) para detectar una lista USB vieja.
 
         public static DateTime? HoyDePrueba;   // --hoy AAAA-MM-DD, solo para probar el aviso
         static DateTime Ahora { get { return HoyDePrueba ?? DateTime.UtcNow; } }
@@ -451,7 +450,7 @@ namespace ImportarIPhone
             btnCerrarAviso.Click += (o, e) =>
             {
                 // No volver a mostrarlo mientras lo más reciente siga siendo el mismo mes
-                Config.GuardarAvisoOculto(masReciente.ToLocalTime().ToString("yyyy-MM"));
+                Config.GuardarAvisoOculto(masReciente.ToLocalTime().ToString("yyyy-MM") + "-usb-month");
                 aviso.Visible = false;
             };
             aviso.Controls.AddRange(new Control[] { lblAviso, lnkAviso, btnCerrarAviso });
@@ -468,14 +467,22 @@ namespace ImportarIPhone
 
         void RevisarAviso()
         {
-            var fechas = grid.Secciones.SelectMany(x => x.Items).Where(m => m.DateUtc.HasValue).Select(m => m.DateUtc.Value).ToList();
-            if (fechas.Count == 0) { aviso.Visible = false; return; }
-            masReciente = fechas.Max();
+            var meses = grid.Secciones.Select(s => s.Key).Distinct()
+                .Select(k =>
+                {
+                    DateTime d;
+                    return DateTime.TryParseExact(k + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out d) ? (DateTime?)d : null;
+                })
+                .Where(d => d.HasValue).Select(d => d.Value).ToList();
+            if (meses.Count == 0) { aviso.Visible = false; return; }
+            var mesMasReciente = meses.Max();
+            masReciente = DateTime.SpecifyKind(mesMasReciente, DateTimeKind.Local).ToUniversalTime();
             string mes = masReciente.ToLocalTime().ToString("yyyy-MM");
             bool viejo = (Ahora - masReciente).TotalDays > 45;
-            if (!viejo || Config.LeerAvisoOculto() == mes) { aviso.Visible = false; return; }
-            lblAviso.Text = "⚠   " + L.T("Lo más reciente que comparte tu iPhone es del ", "The newest item your iPhone is sharing is from ") +
-                            Formato.FechaLarga(masReciente.ToLocalTime()) +
+            if (!viejo || Config.LeerAvisoOculto() == mes + "-usb-month") { aviso.Visible = false; return; }
+            lblAviso.Text = "⚠   " + L.T("El mes más reciente que tu iPhone comparte por USB es ", "The newest month your iPhone shares over USB is ") +
+                            Formato.NombreMesCorto(mes) +
                             L.T(".  ¿Faltan fotos o videos más nuevos?", ".  Missing newer photos or videos?");
             aviso.Visible = true;
             AcomodarAviso();
@@ -483,9 +490,15 @@ namespace ImportarIPhone
 
         void MostrarAyudaAviso()
         {
-            string fecha = Formato.FechaLarga(masReciente.ToLocalTime());
-            string texto = L.En
-                ? "The newest item your iPhone shares over the cable is from " + fecha + ".\n\n" +
+            string fecha = Formato.NombreMesCorto(masReciente.ToLocalTime().ToString("yyyy-MM"));
+            string texto = L.Ja
+                ? "USB経由でiPhoneが共有している最新の写真・動画は「" + fecha + "」です。\n\n" +
+                  "iPhoneの「写真」アプリにこれより新しい項目がある場合、iPhoneがPCへ公開するUSB一覧が古い可能性があります。PC側から一覧を強制更新することはできません。\n\n" +
+                  "1. iPhoneを再起動し、ロックを解除してPCにつなぎ直し、「再読み込み」を押してください。\n\n" +
+                  "2. まだ表示されない場合、iPhoneで「設定」>「一般」>「転送またはiPhoneをリセット」>「リセット」>「位置情報とプライバシーをリセット」を実行し、再接続時に「信頼」を選んでください。この操作で写真は削除されませんが、アプリの許可設定とPCへの信頼を再設定する必要があります。\n\n" +
+                  "iCloud写真の「iPhoneのストレージを最適化」を使っている場合、iCloudにしかないオリジナルはUSBで取り込めません。iPhone側でオリジナルをダウンロードするか、iCloud for Windowsから取得してください。"
+                : L.En
+                ? "The newest month your iPhone shares over USB is " + fecha + ".\n\n" +
                   "If the Photos app on your iPhone has newer photos or videos, the iPhone is stuck with an old list " +
                   "of what it shares with the PC. This has to be fixed on the iPhone; this app can't do it from the PC.\n\n" +
                   "1.  Restart the iPhone (turn it off and on). Connect it, unlock it and click “Reload”.\n\n" +
@@ -496,7 +509,7 @@ namespace ImportarIPhone
                   "and you'll have to tap “Trust” again when you connect the iPhone. Then click “Reload”.\n\n" +
                   "If you use iCloud Photos with “Optimize iPhone Storage”, photos that are only in iCloud can't come " +
                   "over the cable either: download them from icloud.com/photos or with iCloud for Windows."
-                : "Lo más reciente que tu iPhone comparte por el cable es del " + fecha + ".\n\n" +
+                : "El mes más reciente que tu iPhone comparte por USB es " + fecha + ".\n\n" +
                   "Si en la app Fotos del iPhone tienes fotos o videos más nuevos, el iPhone se quedó con una lista vieja " +
                   "de lo que comparte con la PC. Esto se arregla en el iPhone; esta app no puede hacerlo desde la PC.\n\n" +
                   "1.  Reinicia el iPhone (apágalo y préndelo). Conéctalo, desbloquéalo y toca «Volver a leer».\n\n" +

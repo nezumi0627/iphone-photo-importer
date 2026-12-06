@@ -53,8 +53,8 @@ namespace ImportarIPhone
         public static string Duracion(TimeSpan t)
         {
             if (t.TotalMinutes < 1) return L.T("menos de 1 min", "under 1 min");
-            if (t.TotalHours < 1) return (int)Math.Ceiling(t.TotalMinutes) + " min";
-            return (int)t.TotalHours + " h " + t.Minutes + " min";
+            if (t.TotalHours < 1) return (int)Math.Ceiling(t.TotalMinutes) + L.T(" min", " min");
+            return (int)t.TotalHours + L.T(" h ", " h ") + t.Minutes + L.T(" min", " min");
         }
 
         // 11 de noviembre de 2026 / November 11, 2026
@@ -89,7 +89,7 @@ namespace ImportarIPhone
         public static string NombreMesCorto(string clave)
         {
             DateTime d;
-            return Fecha(clave, out d) ? Mayuscula(d.ToString("MMMM yyyy", L.Cultura)) : clave;
+            return Fecha(clave, out d) ? Mayuscula(d.ToString(L.T("MMMM yyyy", "MMMM yyyy"), L.Cultura)) : clave;
         }
     }
 

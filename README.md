@@ -23,7 +23,7 @@ Getting photos off an iPhone on Windows is a pain: File Explorer doesn't show ev
 - **Safe**: every file is checked to arrive complete, nothing on your iPhone is ever deleted or changed, and nothing leaves your PC.
 - **Handles a locked iPhone**: the copy pauses and resumes when you unlock it.
 - **Warns you when the iPhone hides its newest photos** and explains how to fix it.
-- **English and Spanish.**
+- **English, Spanish, and Japanese.**
 - **Tiny**: one ~100 KB file, no installer, no internet, no Apple account.
 
 ## Download
@@ -45,12 +45,12 @@ Requires Windows 10 or 11 (it uses .NET Framework 4.8, which is already part of 
 
 **The iPhone doesn't show up.** Unlock it and tap *Trust*. If it doesn't appear under *This PC* in File Explorer either, install **Apple Devices** (or iTunes) from the Microsoft Store to get Apple's USB driver.
 
-**My newest photos are missing.** Sometimes the iPhone keeps an outdated list of what it shares over USB. The app shows a warning when this seems to be happening. It has to be fixed on the iPhone:
+**My newest photos are missing.** The app checks the newest month the iPhone shares over USB and warns when that month is more than 45 days old. Sometimes the iPhone keeps an outdated list of what it shares over USB. It has to be fixed on the iPhone:
 
 1. Restart the iPhone, reconnect it and click **Reload**.
 2. If that's not enough: *Settings → General → Transfer or Reset iPhone → Reset → Reset Location & Privacy*. It doesn't delete photos or data; apps will ask for permissions again and you'll need to tap *Trust* again.
 
-**iCloud Photos with "Optimize iPhone Storage".** Originals that only live in iCloud aren't on the phone, so they can't be copied over USB. Download them from [icloud.com/photos](https://www.icloud.com/photos) or with iCloud for Windows.
+**iCloud Photos with "Optimize iPhone Storage".** Originals that only live in iCloud aren't on the phone, so they can't be copied over USB. Download the originals to the iPhone first, or get them from [icloud.com/photos](https://www.icloud.com/photos) or with iCloud for Windows.
 
 **I can't open .HEIC photos or iPhone videos.** Install the free *HEIF Image Extensions* from the Microsoft Store (some videos also need *HEVC Video Extensions*). Or set the iPhone to *Settings → Photos → Transfer to Mac or PC → Automatic* to get JPGs (slower to copy).
 
